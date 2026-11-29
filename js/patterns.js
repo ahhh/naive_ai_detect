@@ -50,7 +50,7 @@
     structure: {
       label: "Structural patterns",
       color: "#7b8794",
-      description: "Lists of three, em dashes and repeated sentence openers. Highlighted for context; scored separately (see breakdown).",
+      description: "Lists of 4+, em dashes and repeated sentence openers. Highlighted for context; scored separately (see breakdown).",
     },
     hidden: {
       label: "Hidden characters",

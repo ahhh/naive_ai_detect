@@ -42,7 +42,7 @@ node --test tests/engine.test.js
 2. **Segment.** The text is split into words, sentences (using `Intl.Segmenter`) and paragraphs. Prose and code are analysed separately.
 3. **Inspect Unicode.** The engine looks for zero-width characters, text-direction controls, unusual spaces and typographic punctuation. It also **decodes hidden text** stored in Unicode tag characters or in variation-selector "emoji smuggling".
 4. **Match rules.** Every regex in `patterns.js` runs in its scope: prose, code, or any.
-5. **Find structure.** Lists of three, em dashes, three sentences in a row that start with the same word, and markdown formatting.
+5. **Find structure.** Lists of four or more items, em dashes, three sentences in a row that start with the same word, and markdown formatting.
 6. **Score.** Each signal earns points up to its own maximum, and the total is capped at 100:
 
 | Signal | Max |
@@ -52,7 +52,7 @@ node --test tests/engine.test.js
 | Chat-style markdown formatting | 8 |
 | Comment density in code | 8 |
 | Em dash density | 6 |
-| Lists of three | 6 |
+| Lists of 4+ | 6 |
 | Even paragraph lengths | 5 |
 | Repeated sentence openers | 5 |
 | Mixed British + American spelling in one text | 8 |

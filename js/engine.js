@@ -11,7 +11,7 @@
  *   3. Segmentation       — words, sentences, paragraphs
  *   4. Unicode inspection — invisible / unusual characters, hidden-text decoding
  *   5. Pattern matching   — rules from patterns.js
- *   6. Structural signals — lists of three, em dashes, repeated openers, markdown
+ *   6. Structural signals — lists of 4+ items, em dashes, repeated openers, markdown
  *   7. Code signals       — comment density and style
  *   8. Scoring            — every point in the score is explained in `breakdown`
  *   9. analyze()          — ties it all together
@@ -342,12 +342,12 @@
     const structureHit = (patternId, start, text, note) =>
       hits.push({ patternId, category: "structure", weight: 0, start, end: start + text.length, text, note });
 
-    // Lists of three: "clarity, empathy, and adaptability"
-    let ruleOfThree = 0;
-    const triad = /\b[\p{L}-]+(?: [\p{L}-]+){0,2}, [\p{L}-]+(?: [\p{L}-]+){0,2},? (?:and|or) [\p{L}-]+\b/giu;
-    for (const m of prose.matchAll(triad)) {
-      ruleOfThree++;
-      structureHit("rule-of-three", m.index, m[0], "A list of exactly three items. Chatbots reach for triads very often.");
+    // Lists of four or more: "clarity, empathy, curiosity, and adaptability"
+    let longLists = 0;
+    const longList = /\b[\p{L}-]+(?: [\p{L}-]+){0,2}(?:, [\p{L}-]+(?: [\p{L}-]+){0,2}){2,},? (?:and|or) [\p{L}-]+\b/giu;
+    for (const m of prose.matchAll(longList)) {
+      longLists++;
+      structureHit("long-list", m.index, m[0], "A list of four or more items. Chatbots pile up long inline lists; people rarely go past three.");
     }
 
     // Em dashes (and the ASCII stand-in " -- ")
@@ -378,7 +378,7 @@
       bold: countMatches(prose, /\*\*[^*\n]+\*\*/g),
     };
 
-    return { hits, ruleOfThree, emDashes, openerRuns, markdown };
+    return { hits, longLists, emDashes, openerRuns, markdown };
   }
 
   /**
@@ -474,11 +474,11 @@
       "Chat assistants format answers with headings, bullets and bold labels. So do READMEs and notes — weak on its own.",
       c.mode !== "code");
 
-    // (f) Lists of three ----------------------------------------------------
-    const triadRate = per100(c.structure.ruleOfThree, c.proseWordCount);
-    add("rule-of-three", "Lists of three", `${c.structure.ruleOfThree} (${round(triadRate, 2)} per 100 words)`,
-      clamp01(triadRate / 0.8) * 6, 6,
-      "'X, Y, and Z' triads are a strong habit in generated prose.",
+    // (f) Lists of four or more ---------------------------------------------
+    const longListRate = per100(c.structure.longLists, c.proseWordCount);
+    add("long-list", "Lists of 4+", `${c.structure.longLists} (${round(longListRate, 2)} per 100 words)`,
+      clamp01(longListRate / 0.5) * 6, 6,
+      "'W, X, Y, and Z' lists of four or more are a strong habit in generated prose.",
       c.proseWordCount >= 50);
 
     // (g) Repeated sentence openers -----------------------------------------
