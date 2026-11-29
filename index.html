@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Fingerprint — explainable AI-writing scanner</title>
+  <meta name="description" content="Paste text or code to see which AI-style writing habits it shows. Runs entirely in your browser." />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <h1>AI Fingerprint</h1>
+      <p class="tagline">
+        Paste text or code to see which AI-style habits it shows, and why.
+        Everything runs in your browser and nothing is sent anywhere.
+      </p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- ============ Input ============ -->
+    <section class="card" aria-labelledby="input-heading">
+      <div class="card-head">
+        <h2 id="input-heading">Text to analyse</h2>
+        <div class="samples" id="samples" aria-label="Load a sample"></div>
+      </div>
+      <textarea id="input" spellcheck="false" placeholder="Paste a paragraph, an essay, a chat reply or a code snippet…"></textarea>
+      <div class="toolbar">
+        <span id="input-stats" class="muted">0 words</span>
+        <span class="spacer"></span>
+        <button type="button" id="clear-btn" class="btn ghost">Clear</button>
+        <button type="button" id="export-btn" class="btn ghost" disabled>Export JSON</button>
+      </div>
+    </section>
+
+    <!-- ============ Results (hidden until there is text) ============ -->
+    <div id="results" hidden>
+      <section class="card score-card" aria-live="polite">
+        <div class="score-ring" id="score-ring"><span id="score-value">0</span><small>/100</small></div>
+        <div class="score-text">
+          <h2 id="score-label">—</h2>
+          <p id="score-summary" class="muted"></p>
+          <p id="score-reliability" class="reliability"></p>
+          <p id="score-lean"></p>
+          <p class="disclaimer">
+            This is a sum of heuristic points, <strong>not a probability</strong>. Humans use all of these
+            habits, and edited AI text can avoid them. Never use this score alone to accuse someone.
+          </p>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="cat-heading">
+        <h2 id="cat-heading">Pattern categories</h2>
+        <div id="categories" class="categories"></div>
+      </section>
+
+      <section class="card" aria-labelledby="hl-heading">
+        <div class="card-head">
+          <h2 id="hl-heading">Highlighted text</h2>
+          <span class="muted small">Hover a highlight for the reason. Click a category to show or hide it.</span>
+        </div>
+        <div id="legend" class="legend"></div>
+        <div id="highlighted" class="highlighted"></div>
+      </section>
+
+      <section class="card" aria-labelledby="bd-heading">
+        <h2 id="bd-heading">How the score was calculated</h2>
+        <div class="table-scroll">
+          <table class="breakdown">
+            <thead><tr><th>Signal</th><th>Measured</th><th>Points</th><th>Why it counts</th></tr></thead>
+            <tbody id="breakdown"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="grid-2">
+        <section class="card" aria-labelledby="para-heading">
+          <h2 id="para-heading">Paragraph map</h2>
+          <p class="muted small">Phrase weight per 100 words in each paragraph. A paragraph that stands out may have been written differently from the rest.</p>
+          <div id="paragraphs" class="para-map"></div>
+        </section>
+
+        <section class="card" aria-labelledby="sent-heading">
+          <h2 id="sent-heading">Most flagged sentences</h2>
+          <ol id="sentences" class="sentences"></ol>
+        </section>
+      </div>
+
+      <section class="card" aria-labelledby="match-heading">
+        <h2 id="match-heading">All matches by rule</h2>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Rule</th><th>Category</th><th>Count</th><th>Weight each</th><th>Examples</th></tr></thead>
+            <tbody id="matches"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="grid-2">
+        <section class="card" aria-labelledby="uni-heading">
+          <h2 id="uni-heading">Unicode inspection</h2>
+          <div id="decoded"></div>
+          <div id="unicode"></div>
+        </section>
+
+        <section class="card" aria-labelledby="met-heading">
+          <h2 id="met-heading">Text statistics</h2>
+          <p class="muted small">For context only; these numbers are not scored.</p>
+          <table class="metrics"><tbody id="metrics"></tbody></table>
+        </section>
+      </div>
+
+      <section class="card watermark" aria-labelledby="wm-heading">
+        <h2 id="wm-heading">Provider watermark: not checked</h2>
+        <p id="watermark-msg"></p>
+      </section>
+    </div>
+
+    <!-- ============ Reference ============ -->
+    <section class="card">
+      <details>
+        <summary><h2>What this tool looks for (full rule list)</h2></summary>
+        <p class="muted small">
+          Every rule lives in <code>js/patterns.js</code>. Weight is how much one match counts.
+          Scope says whether the rule runs on prose, code, or both.
+        </p>
+        <div class="table-scroll">
+          <table class="catalogue">
+            <thead><tr><th>Rule</th><th>Weight</th><th>Scope</th><th>Pattern</th><th>Reason</th></tr></thead>
+            <tbody id="catalogue"></tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <section class="card">
+      <details>
+        <summary><h2>Limitations, please read</h2></summary>
+        <ul class="limits">
+          <li><strong>It does not prove anything.</strong> The tool counts writing habits. It has not been trained or benchmarked, and it has no measured accuracy.</li>
+          <li><strong>False positives are expected.</strong> Formal, corporate, academic and non-native English writing often use these same phrases and structures.</li>
+          <li><strong>Easy to evade.</strong> Light editing or a "write casually" prompt removes most of the signals.</li>
+          <li><strong>Model habits drift.</strong> Phrases tied to one model version can disappear in the next one.</li>
+          <li><strong>Watermarks are separate.</strong> Real provider watermarks are statistical and can only be checked with the provider's own detector. Invisible characters are <em>not</em> those watermarks.</li>
+          <li><strong>Short texts are noisy.</strong> Under about 80 words, treat the result as a curiosity.</li>
+        </ul>
+      </details>
+    </section>
+  </main>
+
+  <footer class="wrap muted small">
+    AI Fingerprint <span id="version"></span> · runs offline · no data leaves your browser
+  </footer>
+
+  <!-- Load order matters: data → engine → samples → UI -->
+  <script src="js/patterns.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/samples.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
