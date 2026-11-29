@@ -260,7 +260,7 @@
           groups.set(key, { ...info, codePoint: isRange ? RANGE_LABELS[info.name] : codePointLabel(cp), count: 0 });
         }
         groups.get(key).count++;
-        if (info.kind === "hidden" || info.kind === "bidi") positions.push({ start: i, end: i + len, short: info.short, name: info.name, codePoint: codePointLabel(cp) });
+        if (info.kind !== "typography") positions.push({ start: i, end: i + len, short: info.short, name: info.name, kind: info.kind, codePoint: codePointLabel(cp) });
         if (cp >= 0xe0020 && cp <= 0xe007e) tagChars.push(cp - 0xe0000);
         if (cp >= 0xe0100 && cp <= 0xe01ef) selectorBytes.push(cp - 0xe0100 + 16);
         if (cp >= 0xfe00 && cp <= 0xfe0f) selectorBytes.push(cp - 0xfe00);
@@ -277,12 +277,24 @@
       if (printable.length >= 2 && printable.length / s.length > 0.8) decoded.push({ method: "Variation-selector smuggling", text: s });
     }
 
+    // Merge back-to-back characters of the same type into runs ("TAG×21" is one finding, not 21).
+    const runs = [];
+    for (const p of positions) {
+      const last = runs[runs.length - 1];
+      if (last && last.end === p.start && last.short === p.short) {
+        last.end = p.end;
+        last.length++;
+      } else runs.push({ ...p, length: 1 });
+    }
+
     const kindOrder = { hidden: 0, bidi: 1, space: 2, typography: 3 };
     const findings = [...groups.values()].sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind] || b.count - a.count);
     const count = (kind) => sum(findings.filter((f) => f.kind === kind).map((f) => f.count));
     return {
       findings,
       positions,
+      runs,
+      suspiciousRuns: runs.filter((r) => r.kind !== "space").length,
       decoded,
       hiddenCount: count("hidden"),
       bidiCount: count("bidi"),
@@ -484,10 +496,24 @@
       "Both spelling systems in one text (e.g. 'analyze' and 'favoured'). Claude has been observed doing this; a consistent writer usually sticks to one. 4 points for any mix, more as both sides grow. Unvalidated.");
 
     // (h) Invisible characters ----------------------------------------------
+    // Weighted heavily: unlike phrasing, these are never typed by accident on a keyboard.
     const invisible = c.unicode.hiddenCount + c.unicode.bidiCount;
-    add("invisible-chars", "Invisible characters", `${invisible} hidden / direction-control character(s)`,
-      invisible > 0 ? 2 + invisible : 0, 5,
-      "Not a ChatGPT or Claude watermark. Invisible characters can come from copy-paste, tools, or deliberate tracking / prompt-injection. Always worth a look.");
+    const runs = c.unicode.suspiciousRuns;
+    add("invisible-chars", "Invisible characters", `${invisible} hidden / direction-control character(s) in ${runs} place(s)`,
+      runs > 0 ? 12 + 3 * runs : 0, 25,
+      "Not a ChatGPT or Claude watermark. Invisible characters can come from copy-paste, tools, or deliberate tracking / prompt-injection. 12 points for any, plus 3 per place they appear.");
+
+    // (h2) Decoded hidden text ----------------------------------------------
+    const decoded = c.unicode.decoded.length;
+    add("hidden-text", "Hidden message decoded", decoded ? `${decoded} hidden message(s) decoded` : "none",
+      decoded ? 15 : 0, 15,
+      "Text was encoded inside invisible characters (tag characters or variation selectors). This is deliberate: tracking marks, watermarking attempts or prompt injection.");
+
+    // (h3) Unusual spaces ---------------------------------------------------
+    const spaces = c.unicode.spaceCount;
+    add("unusual-spaces", "Unusual spaces", `${spaces} no-break / thin space(s)`,
+      spaces * 0.5, 2,
+      "Narrow and non-breaking spaces come from word processors and PDFs, and some AI tools emit them. Weak on its own.");
 
     // (i, j) Code comments ---------------------------------------------------
     const cs = c.codeStats;
@@ -556,7 +582,21 @@
     const structure = findStructure(views.prose, sentences);
     const codeStats = mode === "prose" ? null : codeCommentStats(views.code);
     const spelling = findSpellingMix(normalized, phraseHits);
-    const hits = [...phraseHits, ...structure.hits, ...spelling.hits].sort((a, b) => a.start - b.start || b.end - a.end);
+    const RUN_NOTES = {
+      hidden: "Invisible character. It can carry hidden data, tracking marks or prompt-injection text.",
+      bidi: "Text-direction control. It can make text display in a different order than it is stored.",
+      space: "Unusual space. Common from word processors and PDFs; some AI tools emit narrow no-break spaces.",
+    };
+    const unicodeHits = unicode.runs.map((r) => ({
+      patternId: `${r.kind === "space" ? "unusual-space" : r.kind === "bidi" ? "bidi-control" : "invisible-char"}`,
+      category: "hidden",
+      weight: 0,
+      start: r.start,
+      end: r.end,
+      text: text.slice(r.start, r.end),
+      note: `${r.name} (${r.codePoint})${r.length > 1 ? ` ×${r.length}` : ""}. ${RUN_NOTES[r.kind]}`,
+    }));
+    const hits = [...phraseHits, ...structure.hits, ...spelling.hits, ...unicodeHits].sort((a, b) => a.start - b.start || b.end - a.end);
 
     // Score
     const breakdown = buildBreakdown({

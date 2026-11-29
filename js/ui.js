@@ -16,6 +16,11 @@
   let currentText = "";
   let currentResult = null;
   const hiddenCategories = new Set(); // categories toggled off in the highlight view
+  const SCORED_SEPARATELY = new Set(["structure", "hidden"]);
+
+  // Flag navigation: every rendered highlight carries data-flag; we step through them in text order.
+  let flagFilter = null; // category key, or null for all categories
+  let flagIndex = -1; // position in the filtered list; -1 = nothing selected yet
 
   // ---------------------------------------------------------------------
   // Main loop: analyse on every edit (debounced)
@@ -42,6 +47,9 @@
     renderCategories(currentResult);
     renderLegend();
     renderHighlighted(currentText, currentResult);
+    if (flagFilter && !currentResult.categories[flagFilter]?.count) flagFilter = null;
+    flagIndex = -1;
+    updateFlagNav();
     renderBreakdown(currentResult);
     renderParagraphs(currentResult);
     renderSentences(currentResult);
@@ -77,11 +85,12 @@
     $("categories").innerHTML = Object.entries(r.categories)
       .map(
         ([key, c]) => `
-        <div class="cat" ${catStyle(key)} title="${escapeHtml(c.description)}">
+        <button type="button" class="cat ${key === flagFilter ? "active" : ""} ${key === "hidden" && c.count ? "alarm" : ""}" data-cat="${key}" ${catStyle(key)}
+          title="${escapeHtml(c.description)}${c.count ? "\n\nClick to jump through these in the text." : ""}" ${c.count ? "" : "disabled"}>
           <div class="cat-count">${c.count}</div>
           <div class="cat-label">${escapeHtml(c.label)}</div>
-          <div class="cat-weight muted small">${key === "structure" ? "scored in breakdown" : `weight ${c.weight}`}</div>
-        </div>`
+          <div class="cat-weight muted small">${SCORED_SEPARATELY.has(key) ? "scored in breakdown" : `weight ${c.weight}`}</div>
+        </button>`
       )
       .join("");
   }
@@ -97,14 +106,14 @@
           <span class="swatch"></span>${escapeHtml(c.label)}
         </button>`
       )
-      .join("") + `<span class="legend-item static"><span class="invis">ZWSP</span> invisible character</span>`;
+      .join("");
   }
 
   /**
    * Escape a piece of the original text, replacing invisible characters with
    * visible badges. Runs of the same invisible character collapse to "TAG×21".
    */
-  function renderPlain(text, offset, invisibleAt) {
+  function renderPlain(text, offset, invisibleAt, flagged = true) {
     let out = "";
     let i = 0;
     while (i < text.length) {
@@ -121,7 +130,8 @@
         j = invisibleAt.get(offset + j).end - offset;
       }
       const label = run > 1 ? `${pos.short}×${run}` : pos.short;
-      out += `<span class="invis" title="${escapeHtml(pos.name)} (${pos.codePoint})${run > 1 ? ` ×${run}` : ""}">${escapeHtml(label)}</span>`;
+      const flag = flagged ? `data-flag data-cat="hidden" data-start="${pos.start}"` : "";
+      out += `<span class="invis kind-${pos.kind}" ${flag} title="${escapeHtml(pos.name)} (${pos.codePoint})${run > 1 ? ` ×${run}` : ""}">${escapeHtml(label)}</span>`;
       i = j;
     }
     return out;
@@ -129,29 +139,105 @@
 
   function renderHighlighted(text, r) {
     const invisibleAt = new Map(r.unicode.positions.map((p) => [p.start, p]));
+    const showHidden = !hiddenCategories.has("hidden");
 
-    // Pick non-overlapping hits: earliest first, longest wins on ties.
+    // Pick non-overlapping hits. Hits in the category being navigated are placed first so
+    // none of them is lost to an overlap; then earliest first, longest wins on ties.
+    // Hidden characters are drawn as badges by renderPlain, not as marks.
+    const candidates = r.hits.filter((h) => h.category !== "hidden" && !hiddenCategories.has(h.category));
+    const priority = (h) => (flagFilter && h.category === flagFilter ? 0 : 1);
+    candidates.sort((a, b) => priority(a) - priority(b) || a.start - b.start || b.end - a.end);
     const marks = [];
-    let lastEnd = -1;
-    for (const h of r.hits) {
-      if (hiddenCategories.has(h.category) || h.start < lastEnd) continue;
+    for (const h of candidates) {
+      if (marks.some((m) => h.start < m.end && m.start < h.end)) continue;
       marks.push(h);
-      lastEnd = h.end;
     }
+    marks.sort((a, b) => a.start - b.start);
 
     let html = "";
     let pos = 0;
     for (const m of marks) {
-      html += renderPlain(text.slice(pos, m.start), pos, invisibleAt);
+      html += renderPlain(text.slice(pos, m.start), pos, invisibleAt, showHidden);
       const tip = `${CATEGORIES[m.category].label} · ${m.patternId}${m.weight ? ` · weight ${m.weight}` : ""}\n${m.note}`;
-      html += `<mark ${catStyle(m.category)} title="${escapeHtml(tip)}">${renderPlain(text.slice(m.start, m.end), m.start, invisibleAt)}</mark>`;
+      html += `<mark ${catStyle(m.category)} data-flag data-cat="${m.category}" data-start="${m.start}" data-tip="${escapeHtml(tip)}" title="${escapeHtml(tip)}">${renderPlain(text.slice(m.start, m.end), m.start, invisibleAt, showHidden)}</mark>`;
       pos = m.end;
     }
-    html += renderPlain(text.slice(pos), pos, invisibleAt);
+    html += renderPlain(text.slice(pos), pos, invisibleAt, showHidden);
 
     const el = $("highlighted");
     el.innerHTML = html;
     el.classList.toggle("is-code", r.input.mode === "code");
+  }
+
+  // ---------------------------------------------------------------------
+  // Flag navigation (Prev / Next, category cards, keyboard n / p)
+  // ---------------------------------------------------------------------
+  function flagElements() {
+    const all = [...$("highlighted").querySelectorAll("[data-flag]")];
+    return flagFilter ? all.filter((el) => el.dataset.cat === flagFilter) : all;
+  }
+
+  function flagReason(el) {
+    if (el.dataset.tip) return el.dataset.tip;
+    const hit = currentResult.hits.find((h) => h.category === "hidden" && h.start === Number(el.dataset.start));
+    return hit ? `${CATEGORIES.hidden.label} · ${hit.note.replace(". ", ".\n")}` : `${CATEGORIES.hidden.label} · ${el.title}`;
+  }
+
+  function updateFlagNav() {
+    const flags = flagElements();
+    const n = flags.length;
+    $("flag-prev").disabled = $("flag-next").disabled = n === 0;
+    $("flag-count").textContent = n === 0 ? "No flags" : flagIndex < 0 ? `${n} flag${n === 1 ? "" : "s"}` : `${flagIndex + 1} of ${n}`;
+
+    const filter = $("flag-filter");
+    filter.hidden = !flagFilter;
+    if (flagFilter) {
+      filter.style.setProperty("--c", CATEGORIES[flagFilter].color);
+      filter.querySelector("span").textContent = CATEGORIES[flagFilter].label;
+    }
+
+    document.querySelectorAll("#categories .cat").forEach((c) => c.classList.toggle("active", c.dataset.cat === flagFilter));
+
+    $("highlighted").querySelectorAll(".flag-active").forEach((el) => el.classList.remove("flag-active"));
+    const detail = $("flag-detail");
+    const current = flags[flagIndex];
+    if (!current) {
+      detail.hidden = true;
+      return;
+    }
+    current.classList.add("flag-active");
+    const cat = current.dataset.cat;
+    const [head, ...rest] = flagReason(current).split("\n");
+    detail.hidden = false;
+    detail.style.setProperty("--c", CATEGORIES[cat].color);
+    detail.innerHTML = `<strong>${escapeHtml(head)}</strong>${rest.length ? `<br>${escapeHtml(rest.join(" "))}` : ""}`;
+  }
+
+  function stepFlag(delta) {
+    const flags = flagElements();
+    if (!flags.length) return;
+    flagIndex = flagIndex < 0 ? (delta > 0 ? 0 : flags.length - 1) : (flagIndex + delta + flags.length) % flags.length;
+    updateFlagNav();
+    flags[flagIndex].scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+  }
+
+  /** Clicking a category card: show that category's highlights and jump to the first (or next) one. */
+  function focusCategory(key) {
+    if (flagFilter === key) return stepFlag(1);
+    flagFilter = key;
+    flagIndex = -1;
+    if (hiddenCategories.delete(key)) renderLegend();
+    renderHighlighted(currentText, currentResult);
+    stepFlag(1);
+  }
+
+  function clearFlagFilter() {
+    const current = flagElements()[flagIndex];
+    flagFilter = null;
+    renderHighlighted(currentText, currentResult);
+    // Keep the same highlight selected, now counted among all flags
+    flagIndex = current ? flagElements().findIndex((el) => el.dataset.start === current.dataset.start && el.dataset.cat === current.dataset.cat) : -1;
+    updateFlagNav();
   }
 
   // ---------------------------------------------------------------------
@@ -296,7 +382,7 @@
 
   function renderCatalogue() {
     $("catalogue").innerHTML = Object.entries(CATEGORIES)
-      .filter(([key]) => key !== "structure")
+      .filter(([key]) => !SCORED_SEPARATELY.has(key))
       .map(([key, c]) => {
         const rows = PATTERNS.filter((p) => p.category === key)
           .map(
@@ -346,8 +432,35 @@
     const key = e.target.closest("[data-cat]")?.dataset.cat;
     if (!key) return;
     hiddenCategories.has(key) ? hiddenCategories.delete(key) : hiddenCategories.add(key);
+    if (hiddenCategories.has(flagFilter)) flagFilter = null;
     renderLegend();
-    if (currentResult) renderHighlighted(currentText, currentResult);
+    if (currentResult) {
+      renderHighlighted(currentText, currentResult);
+      flagIndex = -1;
+      updateFlagNav();
+    }
+  });
+  $("categories").addEventListener("click", (e) => {
+    const key = e.target.closest("[data-cat]:not(:disabled)")?.dataset.cat;
+    if (key && currentResult) focusCategory(key);
+  });
+  $("flag-prev").addEventListener("click", () => stepFlag(-1));
+  $("flag-next").addEventListener("click", () => stepFlag(1));
+  $("flag-filter").addEventListener("click", clearFlagFilter);
+  $("highlighted").addEventListener("click", (e) => {
+    // Clicking a highlight selects it, so Next / Prev continue from there.
+    const el = e.target.closest("[data-flag]");
+    if (!el) return;
+    if (!flagElements().includes(el)) flagFilter = null; // clicked outside the navigated category
+    flagIndex = flagElements().indexOf(el);
+    updateFlagNav();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!currentResult || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest("textarea, input, select, [contenteditable]")) return;
+    if (e.key === "n" || e.key === "j") stepFlag(1);
+    else if (e.key === "p" || e.key === "k") stepFlag(-1);
+    else if (e.key === "Escape" && flagFilter) clearFlagFilter();
   });
 
   $("version").textContent = "v" + VERSION;

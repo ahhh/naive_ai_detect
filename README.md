@@ -56,10 +56,14 @@ node --test tests/engine.test.js
 | Even paragraph lengths | 5 |
 | Repeated sentence openers | 5 |
 | Mixed British + American spelling in one text | 8 |
-| Invisible / direction-control characters | 5 |
+| Invisible / direction-control characters (12 for any, +3 per place) | 25 |
+| Hidden message decoded from invisible characters | 15 |
+| Unusual spaces (no-break, thin) | 2 |
 | Sentence-style code comments | 4 |
 
 All the formulas are in `buildBreakdown()` in `js/engine.js`. Their explanations appear in the UI's "How the score was calculated" table.
+
+Click a category card to jump through that category's highlights, or use **Prev / Next** (keys `n` / `p`) above the highlighted text to step through every flag. Hidden characters get their own category and are drawn as loud badges.
 
 The page also shows a per-paragraph map and the most-flagged sentences. These help spot one section that reads differently from the rest, which can suggest mixed authorship. It also gives a *weak* ChatGPT-vs-Claude lean, which only appears when there are enough model-specific phrases to compare.
 

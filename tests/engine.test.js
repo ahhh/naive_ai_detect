@@ -150,3 +150,19 @@ test("shared words are not counted as American spellings", () => {
   const r = analyze("The colour of the analysis: humorous, rigorous, honorary, licensed, among, while, program.");
   assert.equal(r.hits.filter((h) => h.patternId === "mixed-spelling").length, 0);
 });
+
+test("hidden characters are weighted heavily and appear as their own category", () => {
+  const r = analyze(SAMPLES.hidden.text);
+  const points = (id) => r.score.breakdown.find((b) => b.id === id).points;
+  assert.ok(points("invisible-chars") >= 20);
+  assert.equal(points("hidden-text"), 15);
+  assert.ok(r.score.total >= 35, `hidden sample scored ${r.score.total}`);
+  // The 21 tag characters form one run, so one hit, not 21
+  assert.equal(r.hits.filter((h) => h.patternId === "invisible-char").length, 2);
+  assert.equal(r.categories.hidden.count, r.unicode.runs.length);
+});
+
+test("a single stray zero-width space still scores", () => {
+  const r = analyze("Plain sentence with one​hidden character.");
+  assert.ok(r.score.breakdown.find((b) => b.id === "invisible-chars").points >= 12);
+});

@@ -58,9 +58,18 @@
       <section class="card" aria-labelledby="hl-heading">
         <div class="card-head">
           <h2 id="hl-heading">Highlighted text</h2>
-          <span class="muted small">Hover a highlight for the reason. Click a category to show or hide it.</span>
+          <span class="muted small">Hover or select a highlight for the reason. Click a legend entry to show or hide it.</span>
         </div>
         <div id="legend" class="legend"></div>
+        <div class="flag-nav" role="toolbar" aria-label="Step through flagged text">
+          <button type="button" id="flag-prev" class="btn small" title="Previous flag (p or k)">&#8592; Prev</button>
+          <button type="button" id="flag-next" class="btn small" title="Next flag (n or j)">Next &#8594;</button>
+          <span id="flag-count" class="flag-count" aria-live="polite"></span>
+          <button type="button" id="flag-filter" class="flag-filter" title="Show all categories (Esc)" hidden><span></span> &#215;</button>
+          <span class="spacer"></span>
+          <span class="muted small keys">Keys: <kbd>n</kbd> next · <kbd>p</kbd> previous</span>
+        </div>
+        <div id="flag-detail" class="flag-detail" hidden></div>
         <div id="highlighted" class="highlighted"></div>
       </section>
 

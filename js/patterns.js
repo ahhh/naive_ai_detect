@@ -52,6 +52,11 @@
       color: "#7b8794",
       description: "Lists of three, em dashes and repeated sentence openers. Highlighted for context; scored separately (see breakdown).",
     },
+    hidden: {
+      label: "Hidden characters",
+      color: "#d64545",
+      description: "Invisible characters, text-direction controls and unusual spaces. They can carry hidden messages, tracking marks or prompt-injection text. Scored separately (see breakdown).",
+    },
   };
 
   // Shared note for rules taken from the project brief, which cites
